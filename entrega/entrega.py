@@ -374,6 +374,8 @@ def rediagramar(pid):
     api(f'/admin/api/pedido/{pid}', {'resultado_merge': {'folhas': len(d['folhas']), 'folha_de': d['folha_de'], 'grafica': d['kit'], 'diagramacao': 2}})
     log(pid, 'REDIAGRAMADO', len(d['folhas']), 'páginas')
 
+RE_ROUPA_CENA = r"\s+in (?:her|his) (?:[\w-]+ ){0,6}?(?:dress|outfit|clothes|shirt|t-shirt|pants|skirt|overalls|costume|pajamas)(?: and (?:[\w-]+ ){0,4}?(?:sneakers|shoes|boots|sandals))?\b"
+
 def ajustar(pid):
     """Ajuste por reclamação (22/10): o editor escreve o que mudar no admin. 'texto' reescreve a história com a instrução
     (mantém as ilustrações) e refaz diagramação e narração; 'capa'/'il_N' regera só aquela imagem a partir da ficha do herói."""
@@ -393,7 +395,7 @@ def ajustar(pid):
     global IMG_BASE; IMG_BASE = sum(int(x.get('img') or 0) for x in (r.get('uso') or {}).values())
     refaz_tudo = alvo == 'ilustracoes' or (alvo == 'multi' and json.loads(instr or '{}').get('ilustracoes'))
     global IMG_TETO
-    if refaz_tudo and aj.get('forcar'):
+    if aj.get('forcar'):
         # 29/11 (ML-58N3EP): o teto vale para refações automáticas; refazer as 7 a pedido do editor, confirmado no painel, ganha
         # orçamento próprio desta rodada (7 + até 2 da conferência). O custo continua somando no pedido.
         IMG_TETO = max(IMG_TETO, IMG_BASE + 9)
@@ -410,6 +412,10 @@ def ajustar(pid):
             if any(de in str(pg.get('texto', '')) for pg in h['paginas']) or de in str(h.get('gancho_proximo', '')): texto_mudou = True
             h = json.loads(s.replace(json.dumps(de, ensure_ascii=False)[1:-1], json.dumps(para, ensure_ascii=False)[1:-1]))
         if dna.get('dedicatoria'): h['dedicatoria'] = dna['dedicatoria']
+        if cfg.get('figurino'):
+            # a roupa nova vale também nas cenas: tira "in her <roupa antiga>" que o roteiro escreveu (pedido ML-58N3EP)
+            for il in (h.get('ilustracoes') or []): il['cena_en'] = re.sub(RE_ROUPA_CENA, "", il.get('cena_en') or '')
+            h['capa_cena_en'] = re.sub(RE_ROUPA_CENA, "", h.get('capa_cena_en') or '')
         if cfg.get('figurino'): h['figurino_heroi_en'] = str(cfg['figurino'])  # 29/11: troca o figurino inteiro (ex.: roupa da foto)
         h['figurino_heroi_en'] = re.sub(r'\s*with [^,;.]*\bhair\b[^,;.]*', '', h.get('figurino_heroi_en') or '').strip()
         (od / 'historia.json').write_text(json.dumps(h, ensure_ascii=False, indent=1), encoding='utf-8')
