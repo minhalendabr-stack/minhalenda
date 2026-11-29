@@ -66,6 +66,8 @@ USO = {}
 # Livro = ficha + capa + 5 páginas (7). Teto de vida do pedido: 14 (o livro + 1 refação completa). Passou disso, o ajuste
 # falha com aviso e o Rodrigo decide (refazer só a imagem ruim com il_N/capa, que custa 1).
 IMG_TETO = int(os.environ.get('ML_IMG_TETO', '14'))
+# 29/11 (Rodrigo): corte da semelhança da FICHA baixado de 7 para 6,5 (o juiz deu 7 a duas fotos reais do mesmo Luigi).
+FICHA_CORTE = float(os.environ.get('ML_FICHA_CORTE', '6.5'))
 IMG_BASE = 0          # imagens já gastas no pedido antes deste run
 REFACOES_CONF = [0]   # refações pedidas pela conferência visual neste run (máx. 2 por livro)
 def imgs_gastas(): return IMG_BASE + sum(int(x.get('img') or 0) for x in USO.values())
@@ -183,7 +185,7 @@ def ilustrar(h, dna, foto, estilo, od, ficha=None, coprot=None):
                 log('semelhança da ficha indisponível', type(e).__name__); melhor = cand; nota_ficha = None; break
             log('ficha', tent, 'semelhança', nota, privado=True)
             if nota > nota_m: melhor, nota_m = cand, nota
-            if nota >= 7: break
+            if nota >= FICHA_CORTE: break
             dica = str(sm.get('diferencas') or 'face, hair and skin must match the photo')[:300]
         ficha = melhor; nota_ficha = nota_m if nota_m >= 0 else None
         h['_nota_ficha'] = nota_ficha
@@ -390,6 +392,11 @@ def ajustar(pid):
     USO.clear(); extra = {}; REFACOES_CONF[0] = 0
     global IMG_BASE; IMG_BASE = sum(int(x.get('img') or 0) for x in (r.get('uso') or {}).values())
     refaz_tudo = alvo == 'ilustracoes' or (alvo == 'multi' and json.loads(instr or '{}').get('ilustracoes'))
+    global IMG_TETO
+    if refaz_tudo and aj.get('forcar'):
+        # 29/11 (ML-58N3EP): o teto vale para refações automáticas; refazer as 7 a pedido do editor, confirmado no painel, ganha
+        # orçamento próprio desta rodada (7 + até 2 da conferência). O custo continua somando no pedido.
+        IMG_TETO = max(IMG_TETO, IMG_BASE + 9)
     if refaz_tudo and IMG_BASE + 7 > IMG_TETO:
         raise RuntimeError(f'refazer as 7 imagens passaria do teto ({IMG_BASE} já gastas, teto {IMG_TETO}): use capa/il_N só nas imagens com defeito')
     texto_mudou = alvo == 'texto'
@@ -403,6 +410,7 @@ def ajustar(pid):
             if any(de in str(pg.get('texto', '')) for pg in h['paginas']) or de in str(h.get('gancho_proximo', '')): texto_mudou = True
             h = json.loads(s.replace(json.dumps(de, ensure_ascii=False)[1:-1], json.dumps(para, ensure_ascii=False)[1:-1]))
         if dna.get('dedicatoria'): h['dedicatoria'] = dna['dedicatoria']
+        if cfg.get('figurino'): h['figurino_heroi_en'] = str(cfg['figurino'])  # 29/11: troca o figurino inteiro (ex.: roupa da foto)
         h['figurino_heroi_en'] = re.sub(r'\s*with [^,;.]*\bhair\b[^,;.]*', '', h.get('figurino_heroi_en') or '').strip()
         (od / 'historia.json').write_text(json.dumps(h, ensure_ascii=False, indent=1), encoding='utf-8')
         for k, corr in (cfg.get('cenas') or {}).items():
@@ -543,7 +551,15 @@ if __name__ == '__main__':
     for pid in ids:
         try:
             if modo == 'rediagramar': rediagramar(pid)
-            elif modo == 'ajustar': ajustar(pid)
+            elif modo == 'ajustar':
+                try: ajustar(pid)
+                except Exception as e:
+                    # 29/11 (ML-58N3EP): antes o erro do ajuste só ia para o log; o painel seguia "na fila" e ninguém sabia
+                    try:
+                        r0 = json.loads(api(f'/admin/api/pedido/{pid}').get('resultado_json') or '{}'); aj0 = r0.get('ajuste') or {}
+                        api(f'/admin/api/pedido/{pid}', {'resultado_merge': {'ajuste': {**aj0, 'erro': str(e)[:500], 'falhou_em': time.strftime('%Y-%m-%dT%H:%M:%S')}}})
+                    except Exception as e2: log(pid, 'aviso do ajuste falhou', type(e2).__name__)
+                    raise
             else: produzir(pid, refazer=(modo == 'refazer'))
         except Exception as e:
             # tipo do erro no log público; a mensagem completa vai para o painel e para o e-mail de aviso
