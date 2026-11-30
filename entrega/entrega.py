@@ -217,7 +217,10 @@ def ilustrar(h, dna, foto, estilo, od, ficha=None, coprot=None):
                 # conferência visual (22/10): objeto duplicado, criança repetida, gente a mais, mãos, texto. Uma nova tentativa no máximo.
                 if tent < 2:
                     try:
-                        cf_ = uso_resp(api('/admin/api/conferir_imagem', {'img': jpeg_b64(base64.b64encode((od / f'{nome}.jpg').read_bytes()).decode(), 1024, 82), 'cena': extra.get('cena'), 'nome': ', '.join([dna['nome']] + [x['nome'] for x in herois]), 'herois_n': len(herois), 'objeto': dna.get('objeto') or '', 'extras': len(extra.get('elenco') or [])}, tries=1, timeout=120))
+                        # 29/11: manda o texto da página para a conferência pegar cena que contradiz a história (ML-58N3EP, il_4)
+                        pg_ = (h.get('paginas') or []); pn_ = int(pagina) if str(pagina or '').isdigit() else 0; tp_ = pg_[pn_ - 1] if 0 < pn_ <= len(pg_) else ''
+                        tp_ = tp_.get('texto', '') if isinstance(tp_, dict) else str(tp_ or '')
+                        cf_ = uso_resp(api('/admin/api/conferir_imagem', {'img': jpeg_b64(base64.b64encode((od / f'{nome}.jpg').read_bytes()).decode(), 1024, 82), 'cena': extra.get('cena'), 'texto': tp_, 'nome': ', '.join([dna['nome']] + [x['nome'] for x in herois]), 'herois_n': len(herois), 'objeto': dna.get('objeto') or '', 'extras': len(extra.get('elenco') or [])}, tries=1, timeout=120))
                         if not cf_.get('ok') and cf_.get('problemas') and not conserto and REFACOES_CONF[0] < 2:
                             REFACOES_CONF[0] += 1
                             conserto = '; '.join(cf_['problemas']); log('conferência pediu nova versão de', nome, privado=True); continue
