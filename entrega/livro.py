@@ -94,7 +94,7 @@ def paragrafos(txt, capitular):
         if k == 0 and capitular:
             m = re.match(r'^([«"“]?)([A-Za-zÀ-ÿ])', p)
             if m:
-                c = m.group(2); cls = 'cap' if c.upper() in GOTICA_OK else 'cap r'
+                c = m.group(2); cls = 'cap'  # 02/12 (Rodrigo): capitular sempre gótica
                 p = esc(m.group(1)) + f'<span class="{cls}">{esc(c.upper())}</span>' + esc(p[m.end():])
                 out.append(f'<p class="p1">{p}</p>'); continue
         out.append(f'<p>{esc(p)}</p>')
@@ -128,7 +128,7 @@ body{font-family:Alegreya;color:#1C1236;font-kerning:normal;text-rendering:geome
 .odd .box{left:19mm;right:16mm}.even .box{left:16mm;right:19mm}
 .txt{font-weight:500;line-height:1.5;color:var(--ink);hyphens:manual;text-wrap:pretty}
 .txt p{margin:0 0 .5em}.txt p:last-child{margin-bottom:0}
-.cap{float:left;font-family:Gotica;font-weight:400;color:var(--goldd);font-size:3.55em;line-height:.8;margin:.06em .1em 0 0;padding-top:.02em}
+.cap{float:left;font-family:Gotica;font-weight:400;color:var(--goldd);font-size:2.9em;line-height:.74;margin:.08em .1em 0 0;padding-top:.02em}
 .cap.r{font-family:Alegreya;font-weight:800;font-size:3.25em;line-height:.78;margin:.05em .08em 0 0}
 .vig{flex:1 1 0;min-height:0;overflow:hidden;display:flex;align-items:flex-end;justify-content:center}
 .vig.g i{max-height:88mm}

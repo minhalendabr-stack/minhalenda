@@ -67,7 +67,7 @@ USO = {}
 # falha com aviso e o Rodrigo decide (refazer só a imagem ruim com il_N/capa, que custa 1).
 IMG_TETO = int(os.environ.get('ML_IMG_TETO', '14'))
 # 29/11 (Rodrigo): corte da semelhança da FICHA baixado de 7 para 6,5 (o juiz deu 7 a duas fotos reais do mesmo Luigi).
-FICHA_CORTE = float(os.environ.get('ML_FICHA_CORTE', '6.5'))
+FICHA_CORTE = float(os.environ.get('ML_FICHA_CORTE', '6'))  # 02/12 (Rodrigo): 6
 IMG_BASE = 0          # imagens já gastas no pedido antes deste run
 REFACOES_CONF = [0]   # refações pedidas pela conferência visual neste run (máx. 2 por livro)
 def imgs_gastas(): return IMG_BASE + sum(int(x.get('img') or 0) for x in USO.values())
@@ -221,7 +221,7 @@ def ilustrar(h, dna, foto, estilo, od, ficha=None, coprot=None):
                         pg_ = (h.get('paginas') or []); pn_ = int(pagina) if str(pagina or '').isdigit() else 0; tp_ = pg_[pn_ - 1] if 0 < pn_ <= len(pg_) else ''
                         tp_ = tp_.get('texto', '') if isinstance(tp_, dict) else str(tp_ or '')
                         cf_ = uso_resp(api('/admin/api/conferir_imagem', {'img': jpeg_b64(base64.b64encode((od / f'{nome}.jpg').read_bytes()).decode(), 1024, 82), 'cena': extra.get('cena'), 'texto': tp_, 'nome': ', '.join([dna['nome']] + [x['nome'] for x in herois]), 'herois_n': len(herois), 'objeto': dna.get('objeto') or '', 'extras': len(extra.get('elenco') or [])}, tries=1, timeout=120))
-                        if not cf_.get('ok') and cf_.get('problemas') and not conserto and REFACOES_CONF[0] < 2:
+                        if not cf_.get('ok') and cf_.get('problemas') and not conserto and REFACOES_CONF[0] < 1:  # 02/12: no máximo 1 refação por livro
                             REFACOES_CONF[0] += 1
                             conserto = '; '.join(cf_['problemas']); log('conferência pediu nova versão de', nome, privado=True); continue
                     except Exception as e: log('conferência indisponível', type(e).__name__)
