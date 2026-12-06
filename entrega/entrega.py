@@ -268,21 +268,35 @@ def tts(text, voice):
     novo = not c.exists()
     if not c.exists():
         body = {"contents": [{"parts": [{"text": f"{ESTILO_TTS} {text}"}]}], "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
-        for k in range(4):
+        # 06/12 (ML-AN8FR8): o TTS às vezes devolve candidato sem áudio várias vezes seguidas e o pedido inteiro falhava.
+        # Agora: 6 tentativas, da 3ª em diante sem o prefixo de estilo, e na última o trecho vai em duas metades emendadas.
+        for k in range(6):
             try:
+                if k == 5 and len(text) > 120:
+                    fr = re.split(r'(?<=[.!?…])\s+', text.strip()); m = max(1, len(fr) // 2)
+                    a, b = tts(' '.join(fr[:m]), voice), tts(' '.join(fr[m:]), voice)
+                    with wave.open(str(a), 'rb') as wa, wave.open(str(b), 'rb') as wb:
+                        prm = wa.getparams(); da = wa.readframes(wa.getnframes()); db = wb.readframes(wb.getnframes())
+                    with wave.open(str(c), 'wb') as w:
+                        w.setparams(prm); w.writeframes(da + bytes(2 * int(prm.framerate * 0.35)) + db)
+                    log('tts em duas metades'); break
+                bd = body if k < 2 else {**body, "contents": [{"parts": [{"text": text}]}]}
                 if KEY:
-                    r = json.load(urllib.request.urlopen(urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:generateContent', data=json.dumps(body).encode(), headers={'content-type': 'application/json', 'x-goog-api-key': KEY}), timeout=240))
+                    r = json.load(urllib.request.urlopen(urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:generateContent', data=json.dumps(bd).encode(), headers={'content-type': 'application/json', 'x-goog-api-key': KEY}), timeout=240))
                 else:
-                    r = api('/admin/api/tts', {'model': 'gemini-3.1-flash-tts-preview', 'body': body}, tries=1, timeout=240)
-                p = r['candidates'][0]['content']['parts'][0]['inlineData']; pcm = base64.b64decode(p['data'])
+                    r = api('/admin/api/tts', {'model': 'gemini-3.1-flash-tts-preview', 'body': bd}, tries=1, timeout=240)
+                cand = (r.get('candidates') or [{}])[0]
+                if not (cand.get('content') or {}).get('parts'):
+                    raise RuntimeError(f"sem áudio: {cand.get('finishReason')} {str(r.get('promptFeedback') or '')[:60]}")
+                p = cand['content']['parts'][0]['inlineData']; pcm = base64.b64decode(p['data'])
                 um = r.get('usageMetadata') or {}; uso('gemini-3.1-flash-tts-preview', um.get('promptTokenCount'), um.get('candidatesTokenCount'))
                 if len(pcm) < 24000: raise RuntimeError('áudio vazio')
                 rate = int(p.get('mimeType', '').split('rate=')[1].split(';')[0]) if 'rate=' in p.get('mimeType', '') else 24000
                 with wave.open(str(c), 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(pcm)
                 break
             except Exception as e:
-                if k == 3: raise
-                log('tts tenta de novo', str(e)[:120]); time.sleep(6 * (k + 1))
+                if k == 5: raise
+                log('tts tenta de novo', str(e)[:120]); time.sleep(5 * (k + 1))
     if novo and TTS_PID:
         try: api(f'/admin/api/pedido/{TTS_PID}/arquivo/tts-{h}.wav', raw=c.read_bytes(), method='PUT', ctype='audio/wav', timeout=300)
         except Exception as e: log('tts cache R2 falhou', str(e)[:80])
