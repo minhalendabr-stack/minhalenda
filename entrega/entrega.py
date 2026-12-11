@@ -376,7 +376,12 @@ def narrar(h, dna, od):
 def subir(pid, od, nomes):
     for n in nomes:
         ct = 'application/pdf' if n.endswith('.pdf') else 'audio/mpeg' if n.endswith('.mp3') else 'text/plain; charset=utf-8' if n.endswith('.txt') else 'application/json' if n.endswith('.json') else 'image/jpeg'
-        api(f'/admin/api/pedido/{pid}/arquivo/{n}', raw=(od / n).read_bytes(), method='PUT', ctype=ct, timeout=600)
+        # 11/12: um 500 (1101) do Worker no meio do upload derrubava o ajuste inteiro; agora tenta 4 vezes
+        for k in range(4):
+            try: api(f'/admin/api/pedido/{pid}/arquivo/{n}', raw=(od / n).read_bytes(), method='PUT', ctype=ct, timeout=600); break
+            except Exception as e:
+                if k == 3: raise
+                log('upload falhou, tentando de novo:', n, str(e)[:80]); time.sleep(5 * (k + 1))
 
 def baixar(pid, nome, dst, tentativas=3):
     for k in range(tentativas):
