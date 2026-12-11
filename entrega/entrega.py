@@ -167,6 +167,17 @@ def jpeg_b64(b64, maxw=768, q=86):
     im = Image.open(io.BytesIO(base64.b64decode(b64))).convert('RGB'); im.thumbnail((maxw, maxw))
     o = io.BytesIO(); im.save(o, 'JPEG', quality=q); return base64.b64encode(o.getvalue()).decode()
 
+# 10/12: fotos extras do Sob Medida (pai, mãe…): [{"nomes": ["Raíssa", "Mamãe"], "papel": "mãe", "foto": b64}]. Quem tem foto aparece de rosto.
+ROSTOS = []
+def rostos_de(elenco):
+    out = []
+    for e in elenco or []:
+        n = str(e.get('nome') or '').lower()
+        for r in ROSTOS:
+            if n and any(a and (a.lower() in n or n in a.lower()) for a in r.get('nomes') or []):
+                out.append({'nome': e.get('nome'), 'papel': r.get('papel') or '', 'foto': r['foto']}); break
+    return out[:2]
+
 def ilustrar(h, dna, foto, estilo, od, ficha=None, coprot=None):
     # ficha do herói: gerada da foto no livro 1; no Clube, os livros seguintes reaproveitam a do livro 1 (a foto já foi apagada)
     if not ficha:
@@ -210,6 +221,7 @@ def ilustrar(h, dna, foto, estilo, od, ficha=None, coprot=None):
         for tent in range(3):
             try:
                 body = {**extra, 'foto': foto, 'ficha': ficha, 'estilo': estilo, 'figurino': h.get('figurino_heroi_en'), 'mundo': h.get('mundo_visual_en') or '', 'nome': dna['nome'], 'objeto': dna.get('objeto') or '', 'herois': herois}
+                if ROSTOS and extra.get('tipo') == 'pagina': body['rostos'] = rostos_de(extra.get('elenco'))
                 if conserto: body['cena'] = f"{body.get('cena') or ''}. FIX these defects of the previous attempt: {conserto}"
                 r = uso_resp(api('/admin/api/imagem', body, tries=1))
                 im = Image.open(io.BytesIO(base64.b64decode(r['img']))).convert('RGB'); im.thumbnail((1600, 1600))
@@ -220,7 +232,7 @@ def ilustrar(h, dna, foto, estilo, od, ficha=None, coprot=None):
                         # 29/11: manda o texto da página para a conferência pegar cena que contradiz a história (ML-58N3EP, il_4)
                         pg_ = (h.get('paginas') or []); pn_ = int(pagina) if str(pagina or '').isdigit() else 0; tp_ = pg_[pn_ - 1] if 0 < pn_ <= len(pg_) else ''
                         tp_ = tp_.get('texto', '') if isinstance(tp_, dict) else str(tp_ or '')
-                        cf_ = uso_resp(api('/admin/api/conferir_imagem', {'img': jpeg_b64(base64.b64encode((od / f'{nome}.jpg').read_bytes()).decode(), 1024, 82), 'cena': extra.get('cena'), 'texto': tp_, 'nome': ', '.join([dna['nome']] + [x['nome'] for x in herois]), 'herois_n': len(herois), 'objeto': dna.get('objeto') or '', 'extras': len(extra.get('elenco') or [])}, tries=1, timeout=120))
+                        cf_ = uso_resp(api('/admin/api/conferir_imagem', {'img': jpeg_b64(base64.b64encode((od / f'{nome}.jpg').read_bytes()).decode(), 1024, 82), 'cena': extra.get('cena'), 'texto': tp_, 'nome': ', '.join([dna['nome']] + [x['nome'] for x in herois]), 'herois_n': len(herois), 'objeto': dna.get('objeto') or '', 'extras': len(extra.get('elenco') or []), 'com_rosto': [x['nome'] for x in (body.get('rostos') or [])]}, tries=1, timeout=120))
                         if not cf_.get('ok') and cf_.get('problemas') and not conserto and REFACOES_CONF[0] < 1:  # 02/12: no máximo 1 refação por livro
                             REFACOES_CONF[0] += 1
                             conserto = '; '.join(cf_['problemas']); log('conferência pediu nova versão de', nome, privado=True); continue
@@ -460,7 +472,8 @@ def ajustar(pid):
                 else:
                     k = int(alvo_i.split('_')[1]); il = (h.get('ilustracoes') or [])[k - 1]
                     quem = [e for e in ev if any(n and e.get('nome') and (e['nome'] in n or n in e['nome']) for n in (il.get('quem') or []))][:2]
-                    body = {'tipo': 'pagina', 'cena': f"{il.get('cena_en')}. EDITOR CORRECTION, must follow: {corr}", 'elenco': quem}; arq = f'il_{k}.jpg'
+                    ROSTOS[:] = [r for r in (dados.get('rostos') or []) if r.get('foto')]
+                    body = {'tipo': 'pagina', 'cena': f"{il.get('cena_en')}. EDITOR CORRECTION, must follow: {corr}", 'elenco': quem, 'rostos': rostos_de(quem)}; arq = f'il_{k}.jpg'
                 r2 = uso_resp(api('/admin/api/imagem', {**body, 'foto': foto, 'ficha': ficha, 'estilo': estilo, 'figurino': h.get('figurino_heroi_en'), 'mundo': h.get('mundo_visual_en') or '', 'nome': dna.get('nome'), 'objeto': dna.get('objeto')}))
                 if 'img' not in r2: raise RuntimeError('motor/imagem: ' + str(r2.get('erro') or r2)[:200])
                 im = Image.open(io.BytesIO(base64.b64decode(r2['img']))).convert('RGB'); im.thumbnail((1600, 1600))
@@ -531,6 +544,7 @@ def produzir(pid, refazer=False):
         log(pid, dna['nome'], 'idade', dna.get('idade'), 'história', dna.get('familia'), dna.get('historia'), privado=True)
         global IMG_BASE; IMG_BASE = 0; REFACOES_CONF[0] = 0; USO.clear()
         coprot = dados.get('coprotagonistas') or []
+        ROSTOS[:] = [r for r in (dados.get('rostos') or []) if r.get('foto')]
         if coprot: dna['protagonistas'] = dados.get('ordem_nomes') or ([dna['nome']] + [c['nome'] for c in coprot])
         if dados.get('liberar_texto'):
             # "Liberar assim" no painel (A4): usa o texto que a trava segurou, sem escrever de novo
