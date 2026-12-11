@@ -69,7 +69,9 @@ IMG_TETO = int(os.environ.get('ML_IMG_TETO', '14'))
 # 29/11 (Rodrigo): corte da semelhança da FICHA baixado de 7 para 6,5 (o juiz deu 7 a duas fotos reais do mesmo Luigi).
 FICHA_CORTE = float(os.environ.get('ML_FICHA_CORTE', '6'))  # 02/12 (Rodrigo): 6
 IMG_BASE = 0          # imagens já gastas no pedido antes deste run
-REFACOES_CONF = [0]   # refações pedidas pela conferência visual neste run (máx. 2 por livro)
+REFACOES_CONF = [0]   # refações pedidas pela conferência visual neste run
+CONF_RES = {}         # 11/12: resultado da conferência de cena por imagem (nota, problemas) para a trava de ilustrações
+REFACOES_MAX = 6      # 11/12 (Rodrigo): até 2 refações por imagem e 6 por livro (era 1 por livro)
 def imgs_gastas(): return IMG_BASE + sum(int(x.get('img') or 0) for x in USO.values())
 def uso(model, tin=0, tout=0, n=1, img=0):
     u = USO.setdefault(model, {'in': 0, 'out': 0, 'n': 0, 'img': 0})
@@ -227,15 +229,17 @@ def ilustrar(h, dna, foto, estilo, od, ficha=None, coprot=None):
                 im = Image.open(io.BytesIO(base64.b64decode(r['img']))).convert('RGB'); im.thumbnail((1600, 1600))
                 im.save(od / f'{nome}.jpg', 'JPEG', quality=87, optimize=True, progressive=True)
                 # conferência visual (22/10): objeto duplicado, criança repetida, gente a mais, mãos, texto. Uma nova tentativa no máximo.
-                if tent < 2:
+                if tent <= 2:
                     try:
                         # 29/11: manda o texto da página para a conferência pegar cena que contradiz a história (ML-58N3EP, il_4)
                         pg_ = (h.get('paginas') or []); pn_ = int(pagina) if str(pagina or '').isdigit() else 0; tp_ = pg_[pn_ - 1] if 0 < pn_ <= len(pg_) else ''
                         tp_ = tp_.get('texto', '') if isinstance(tp_, dict) else str(tp_ or '')
                         cf_ = uso_resp(api('/admin/api/conferir_imagem', {'img': jpeg_b64(base64.b64encode((od / f'{nome}.jpg').read_bytes()).decode(), 1024, 82), 'cena': extra.get('cena'), 'texto': tp_, 'nome': ', '.join([dna['nome']] + [x['nome'] for x in herois]), 'herois_n': len(herois), 'objeto': dna.get('objeto') or '', 'extras': len(extra.get('elenco') or []), 'com_rosto': [x['nome'] for x in (body.get('rostos') or [])]}, tries=1, timeout=120))
-                        if not cf_.get('ok') and cf_.get('problemas') and not conserto and REFACOES_CONF[0] < 1:  # 02/12: no máximo 1 refação por livro
+                        ruim = not cf_.get('ok') and bool(cf_.get('problemas'))
+                        CONF_RES[nome] = {'pagina': pagina, 'nota': cf_.get('nota'), 'ok': not ruim, 'problemas': cf_.get('problemas') or [], 'tentativas': tent + 1}
+                        if ruim and tent < 2 and REFACOES_CONF[0] < REFACOES_MAX:
                             REFACOES_CONF[0] += 1
-                            conserto = '; '.join(cf_['problemas']); log('conferência pediu nova versão de', nome, privado=True); continue
+                            conserto = '; '.join(dict.fromkeys((conserto.split('; ') if conserto else []) + cf_['problemas'])); log('conferência pediu nova versão de', nome, cf_.get('problemas'), privado=True); continue
                     except Exception as e: log('conferência indisponível', type(e).__name__)
                 return nome, pagina
             except Exception as e:
@@ -425,7 +429,7 @@ def ajustar(pid):
     h = json.loads((od / 'historia.json').read_text(encoding='utf-8'))
     ilus = lv.get('ilustracoes') or []
     for n in ['capa.jpg'] + [x['arquivo'] for x in ilus]: baixar(pid, n, od / n)
-    USO.clear(); extra = {}; REFACOES_CONF[0] = 0
+    USO.clear(); extra = {}; REFACOES_CONF[0] = 0; CONF_RES.clear()
     global IMG_BASE; IMG_BASE = sum(int(x.get('img') or 0) for x in (r.get('uso') or {}).values())
     refaz_tudo = alvo == 'ilustracoes' or (alvo == 'multi' and json.loads(instr or '{}').get('ilustracoes'))
     global IMG_TETO
@@ -547,7 +551,7 @@ def produzir(pid, refazer=False):
             ficha = jpeg_b64(base64.b64encode((od / 'ficha_ref.jpg').read_bytes()).decode()); foto = ficha
         if not foto: raise RuntimeError('pedido sem foto')
         log(pid, dna['nome'], 'idade', dna.get('idade'), 'história', dna.get('familia'), dna.get('historia'), privado=True)
-        global IMG_BASE; IMG_BASE = 0; REFACOES_CONF[0] = 0; USO.clear()
+        global IMG_BASE; IMG_BASE = 0; REFACOES_CONF[0] = 0; CONF_RES.clear(); USO.clear()
         coprot = dados.get('coprotagonistas') or []
         ROSTOS[:] = [r for r in (dados.get('rostos') or []) if r.get('foto')]
         if coprot: dna['protagonistas'] = dados.get('ordem_nomes') or ([dna['nome']] + [c['nome'] for c in coprot])
@@ -577,7 +581,11 @@ def produzir(pid, refazer=False):
         subir(pid, od, nomes)
         livro = {'titulo': h.get('titulo'), 'dedicatoria': h.get('dedicatoria'), 'gancho_proximo': h.get('gancho_proximo'),
                  'paginas': [{'n': x.get('n'), 'capitulo': x.get('capitulo'), 'texto': x.get('texto')} for x in h['paginas']], 'ilustracoes': ilus}
-        api(f'/admin/api/pedido/{pid}', {'status': 'entregue', 'resultado': {'capa': 'capa.jpg', 'livro': livro, 'marcas': marcas, 'nota': crit.get('media'), 'versoes': crit.get('versoes'), 'escolhida': crit.get('escolhida'), 'folhas': len(folhas), 'folha_de': mapa, 'imprimir': True, 'grafica': kit, 'diagramacao': 2, 'marcas_extra': marcas_extra, 'uso': USO, **({'marcador': 'marcador.pdf', 'marcador_img': 'marcador.jpg'} if marc else {})}})
+        # 11/12 (Rodrigo): ilustração que segue reprovada depois das refações segura as ilustrações (texto, áudio e capa saem); libera no painel ou sozinha em 8 h
+        rev = [{'arquivo': f'{n}.jpg', **v} for n, v in CONF_RES.items() if n != 'capa' and not v.get('ok')]
+        img_rev = {'img_revisao': {'desde': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'ate': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 8 * 3600)), 'itens': rev}} if rev else {}
+        if rev: log(pid, 'ILUSTRAÇÕES EM REVISÃO:', [(x['arquivo'], x.get('nota'), x['problemas']) for x in rev])
+        api(f'/admin/api/pedido/{pid}', {'status': 'entregue', 'resultado': {**img_rev, 'capa': 'capa.jpg', 'livro': livro, 'marcas': marcas, 'nota': crit.get('media'), 'versoes': crit.get('versoes'), 'escolhida': crit.get('escolhida'), 'folhas': len(folhas), 'folha_de': mapa, 'imprimir': True, 'grafica': kit, 'diagramacao': 2, 'marcas_extra': marcas_extra, 'uso': USO, **({'marcador': 'marcador.pdf', 'marcador_img': 'marcador.jpg'} if marc else {})}})
         log(pid, 'ENTREGUE', f'{SITE}/l/{p["token"]}', privado=True)
     except Exception as e:
         api(f'/admin/api/pedido/{pid}', {'status': 'falhou', 'erro': str(e)[:700]}); raise
