@@ -71,6 +71,10 @@ FICHA_CORTE = float(os.environ.get('ML_FICHA_CORTE', '6'))  # 02/12 (Rodrigo): 6
 IMG_BASE = 0          # imagens já gastas no pedido antes deste run
 REFACOES_CONF = [0]   # refações pedidas pela conferência visual neste run
 CONF_RES = {}         # 11/12: resultado da conferência de cena por imagem (nota, problemas) para a trava de ilustrações
+def mundo_de(h):
+    # 11/12 (Rodrigo, ML-SZNGBK): o trenó mudou de formato entre páginas; objeto recorrente tem descrição fixa e vai em toda imagem
+    o = str(h.get('objetos_visuais_en') or '').strip()
+    return (h.get('mundo_visual_en') or '') + (f' RECURRING OBJECTS, always drawn exactly like this on every page (same shape, color and details): {o}' if o else '')
 REFACOES_MAX = 6      # 11/12 (Rodrigo): até 2 refações por imagem e 6 por livro (era 1 por livro)
 def imgs_gastas(): return IMG_BASE + sum(int(x.get('img') or 0) for x in USO.values())
 def uso(model, tin=0, tout=0, n=1, img=0):
@@ -222,7 +226,7 @@ def ilustrar(h, dna, foto, estilo, od, ficha=None, coprot=None):
         nome, extra = j; pagina = extra.pop('pagina', None); conserto = ''
         for tent in range(3):
             try:
-                body = {**extra, 'foto': foto, 'ficha': ficha, 'estilo': estilo, 'figurino': h.get('figurino_heroi_en'), 'mundo': h.get('mundo_visual_en') or '', 'nome': dna['nome'], 'objeto': dna.get('objeto') or '', 'herois': herois}
+                body = {**extra, 'foto': foto, 'ficha': ficha, 'estilo': estilo, 'figurino': h.get('figurino_heroi_en'), 'mundo': mundo_de(h), 'nome': dna['nome'], 'objeto': dna.get('objeto') or '', 'herois': herois}
                 if ROSTOS and extra.get('tipo') == 'pagina': body['rostos'] = rostos_de(extra.get('elenco'))
                 if conserto: body['cena'] = f"{body.get('cena') or ''}. FIX these defects of the previous attempt: {conserto}"
                 r = uso_resp(api('/admin/api/imagem', body, tries=1))
@@ -234,7 +238,7 @@ def ilustrar(h, dna, foto, estilo, od, ficha=None, coprot=None):
                         # 29/11: manda o texto da página para a conferência pegar cena que contradiz a história (ML-58N3EP, il_4)
                         pg_ = (h.get('paginas') or []); pn_ = int(pagina) if str(pagina or '').isdigit() else 0; tp_ = pg_[pn_ - 1] if 0 < pn_ <= len(pg_) else ''
                         tp_ = tp_.get('texto', '') if isinstance(tp_, dict) else str(tp_ or '')
-                        cf_ = uso_resp(api('/admin/api/conferir_imagem', {'img': jpeg_b64(base64.b64encode((od / f'{nome}.jpg').read_bytes()).decode(), 1024, 82), 'cena': extra.get('cena'), 'texto': tp_, 'nome': ', '.join([dna['nome']] + [x['nome'] for x in herois]), 'herois_n': len(herois), 'objeto': dna.get('objeto') or '', 'extras': len(extra.get('elenco') or []), 'com_rosto': [x['nome'] for x in (body.get('rostos') or [])]}, tries=1, timeout=120))
+                        cf_ = uso_resp(api('/admin/api/conferir_imagem', {'img': jpeg_b64(base64.b64encode((od / f'{nome}.jpg').read_bytes()).decode(), 1024, 82), 'cena': (extra.get('cena') or '') + (f" Recurring objects must match: {h.get('objetos_visuais_en')}" if h.get('objetos_visuais_en') else ''), 'texto': tp_, 'nome': ', '.join([dna['nome']] + [x['nome'] for x in herois]), 'herois_n': len(herois), 'objeto': dna.get('objeto') or '', 'extras': len(extra.get('elenco') or []), 'com_rosto': [x['nome'] for x in (body.get('rostos') or [])]}, tries=1, timeout=120))
                         ruim = not cf_.get('ok') and bool(cf_.get('problemas'))
                         CONF_RES[nome] = {'pagina': pagina, 'nota': cf_.get('nota'), 'ok': not ruim, 'problemas': cf_.get('problemas') or [], 'tentativas': tent + 1}
                         if ruim and tent < 2 and REFACOES_CONF[0] < REFACOES_MAX:
@@ -483,7 +487,7 @@ def ajustar(pid):
                     quem = [e for e in ev if any(n and e.get('nome') and (e['nome'] in n or n in e['nome']) for n in (il.get('quem') or []))][:2]
                     ROSTOS[:] = [r for r in (dados.get('rostos') or []) if r.get('foto')]
                     body = {'tipo': 'pagina', 'cena': f"{il.get('cena_en')}. EDITOR CORRECTION, must follow: {corr}", 'elenco': quem, 'rostos': rostos_de(quem)}; arq = f'il_{k}.jpg'
-                r2 = uso_resp(api('/admin/api/imagem', {**body, 'foto': foto, 'ficha': ficha, 'estilo': estilo, 'figurino': h.get('figurino_heroi_en'), 'mundo': h.get('mundo_visual_en') or '', 'nome': dna.get('nome'), 'objeto': dna.get('objeto')}))
+                r2 = uso_resp(api('/admin/api/imagem', {**body, 'foto': foto, 'ficha': ficha, 'estilo': estilo, 'figurino': h.get('figurino_heroi_en'), 'mundo': mundo_de(h), 'nome': dna.get('nome'), 'objeto': dna.get('objeto')}))
                 if 'img' not in r2: raise RuntimeError('motor/imagem: ' + str(r2.get('erro') or r2)[:200])
                 im = Image.open(io.BytesIO(base64.b64decode(r2['img']))).convert('RGB'); im.thumbnail((1600, 1600))
                 im.save(od / arq, 'JPEG', quality=87, optimize=True, progressive=True)
@@ -514,7 +518,7 @@ def ajustar(pid):
             quem = [e for e in ev if any(n and e.get('nome') and (e['nome'] in n or n in e['nome']) for n in (il.get('quem') or []))][:2]
             body = {'tipo': 'pagina', 'cena': f"{il.get('cena_en')}. EDITOR CORRECTION, must follow: {instr}", 'elenco': quem}
             arq = f'il_{k}.jpg'
-        r2 = uso_resp(api('/admin/api/imagem', {**body, 'foto': ficha, 'ficha': ficha, 'estilo': estilo, 'figurino': h.get('figurino_heroi_en'), 'mundo': h.get('mundo_visual_en') or '', 'nome': dna['nome'], 'objeto': dna.get('objeto') or ''}))
+        r2 = uso_resp(api('/admin/api/imagem', {**body, 'foto': ficha, 'ficha': ficha, 'estilo': estilo, 'figurino': h.get('figurino_heroi_en'), 'mundo': mundo_de(h), 'nome': dna['nome'], 'objeto': dna.get('objeto') or ''}))
         im = Image.open(io.BytesIO(base64.b64decode(r2['img']))).convert('RGB'); im.thumbnail((1600, 1600))
         im.save(od / arq, 'JPEG', quality=87, optimize=True, progressive=True)
     d = livro_mod.montar(h, ilus, dna, od, pid=pid, pedido=p, log=log)
