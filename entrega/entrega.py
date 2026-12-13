@@ -76,7 +76,7 @@ def mundo_de(h):
     # 11/12 (Rodrigo, ML-SZNGBK): o trenó mudou de formato entre páginas; objeto recorrente tem descrição fixa e vai em toda imagem
     o = str(h.get('objetos_visuais_en') or '').strip()
     return (h.get('mundo_visual_en') or '') + (f' RECURRING OBJECTS, always drawn exactly like this on every page (same shape, color and details): {o}' if o else '')
-REFACOES_MAX = 6      # 11/12 (Rodrigo): até 2 refações por imagem e 6 por livro (era 1 por livro)
+REFACOES_MAX = 0      # 13/12 (Rodrigo): sem refação automática; a conferência só aponta e ele decide no painel (era 6)
 def imgs_gastas(): return IMG_BASE + sum(int(x.get('img') or 0) for x in USO.values())
 def uso(model, tin=0, tout=0, n=1, img=0):
     u = USO.setdefault(model, {'in': 0, 'out': 0, 'n': 0, 'img': 0})
