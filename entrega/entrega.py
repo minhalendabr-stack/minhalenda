@@ -8,6 +8,7 @@ Uso: python3 entrega.py                # todos os pedidos pagos
 Precisa: ffmpeg com rubberband, playwright (chromium), as chaves em Adm\\ (Tokens_APIs_IA.txt e Token Admin Minha Lenda.txt).
 Variáveis opcionais: ML_ADM_DIR (pasta Adm), ML_SITE (padrão https://minhalenda.com.br).
 """
+import unicodedata
 import base64, concurrent.futures as cf, hashlib, html, io, json, os, pathlib, re, subprocess, sys, tempfile, time, urllib.request, wave
 from PIL import Image
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -240,7 +241,7 @@ def ilustrar(h, dna, foto, estilo, od, ficha=None, coprot=None):
                         tp_ = tp_.get('texto', '') if isinstance(tp_, dict) else str(tp_ or '')
                         cf_ = uso_resp(api('/admin/api/conferir_imagem', {'img': jpeg_b64(base64.b64encode((od / f'{nome}.jpg').read_bytes()).decode(), 1024, 82), 'cena': (extra.get('cena') or '') + (f" Recurring objects must match: {h.get('objetos_visuais_en')}" if h.get('objetos_visuais_en') else ''), 'texto': tp_, 'nome': ', '.join([dna['nome']] + [x['nome'] for x in herois]), 'herois_n': len(herois), 'objeto': dna.get('objeto') or '', 'extras': len(extra.get('elenco') or []), 'com_rosto': [x['nome'] for x in (body.get('rostos') or [])]}, tries=1, timeout=120))
                         ruim = not cf_.get('ok') and bool(cf_.get('problemas'))
-                        CONF_RES[nome] = {'pagina': pagina, 'nota': cf_.get('nota'), 'ok': not ruim, 'problemas': cf_.get('problemas') or [], 'tentativas': tent + 1}
+                        CONF_RES[nome] = {'pagina': pagina, 'nota': cf_.get('nota'), 'ok': not ruim, 'problemas': cf_.get('problemas') or [], 'problemas_pt': cf_.get('problemas_pt') or [], 'tentativas': tent + 1}
                         if ruim and tent < 2 and REFACOES_CONF[0] < REFACOES_MAX:
                             REFACOES_CONF[0] += 1
                             conserto = '; '.join(dict.fromkeys((conserto.split('; ') if conserto else []) + cf_['problemas'])); log('conferência pediu nova versão de', nome, cf_.get('problemas'), privado=True); continue
@@ -400,17 +401,28 @@ def baixar(pid, nome, dst, tentativas=3):
             if k == tentativas - 1: raise
             time.sleep(4)
 
+def sem_assinatura_dupla(s):
+    # 13/12 (ML-D4DY6F): "Um beijão de tia Karol" + parágrafo "tia Karol" saía com a assinatura duas vezes
+    if not s: return s
+    partes = re.split(r'\n\s*\n', str(s))
+    if len(partes) < 2: return s
+    norm = lambda x: unicodedata.normalize('NFD', x.lower()).encode('ascii', 'ignore').decode()
+    antes = norm(' '.join(partes[:-1]))[-90:]
+    fracas = {'com', 'amor', 'beijos', 'beijo', 'carinho', 'abraco', 'dos', 'das', 'seus', 'suas', 'sua', 'seu', 'para', 'voce'}
+    fortes = [w for w in re.findall(r'[a-z]{3,}', norm(partes[-1])) if w not in fracas]
+    return '\n\n'.join(partes[:-1]) if fortes and all(w in antes for w in fortes) else s
+
 def rediagramar(pid):
     """Refaz só a diagramação (livro, PDFs, páginas e kit da gráfica) de um pedido entregue, com o texto e as ilustrações que já existem."""
     p = api(f'/admin/api/pedido/{pid}')
     r = json.loads(p.get('resultado_json') or '{}'); lv = r.get('livro') or {}
     if not lv.get('paginas'): raise RuntimeError('pedido sem livro para rediagramar')
     dados = json.loads(p['dados_json']); dna = dados['dna']
-    if dados.get('dedicatoria'): dna['dedicatoria'] = dados['dedicatoria']
+    if dados.get('dedicatoria'): dna['dedicatoria'] = sem_assinatura_dupla(dados['dedicatoria'])
     od = OUT / pid; od.mkdir(parents=True, exist_ok=True)
     ilus = lv.get('ilustracoes') or []
     for n in ['capa.jpg'] + [x['arquivo'] for x in ilus]: baixar(pid, n, od / n)
-    h = {'titulo': lv.get('titulo'), 'dedicatoria': lv.get('dedicatoria'), 'gancho_proximo': lv.get('gancho_proximo'), 'paginas': lv['paginas']}
+    h = {'titulo': lv.get('titulo'), 'dedicatoria': sem_assinatura_dupla(lv.get('dedicatoria')), 'gancho_proximo': lv.get('gancho_proximo'), 'paginas': lv['paginas']}
     d = livro_mod.montar(h, ilus, dna, od, pid=pid, pedido=p, log=log)
     subir(pid, od, ['livro.pdf', 'imprimir-livreto-a4.pdf', 'imprimir-a4.pdf'] + d['folhas'] + d['kit'])
     api(f'/admin/api/pedido/{pid}', {'resultado_merge': {'folhas': len(d['folhas']), 'folha_de': d['folha_de'], 'grafica': d['kit'], 'diagramacao': 2}})
@@ -427,7 +439,7 @@ def ajustar(pid):
     if not alvo or not instr: raise RuntimeError('pedido sem ajuste pendente')
     dados = json.loads(p['dados_json']); dna = dados['dna']; estilo = dados.get('estilo') or 'pintura'
     if dados.get('competencia'): dna['competencia'] = dados['competencia']
-    if dados.get('dedicatoria'): dna['dedicatoria'] = dados['dedicatoria']
+    if dados.get('dedicatoria'): dna['dedicatoria'] = sem_assinatura_dupla(dados['dedicatoria'])
     od = OUT / pid; od.mkdir(parents=True, exist_ok=True)
     baixar(pid, 'historia.json', od / 'historia.json')
     h = json.loads((od / 'historia.json').read_text(encoding='utf-8'))
@@ -506,6 +518,14 @@ def ajustar(pid):
         if not foto: raise RuntimeError('a foto já foi apagada: peça uma foto nova ao cliente')
         if instr and instr != '-': h['figurino_heroi_en'] = (h.get('figurino_heroi_en') or '') + f'. EDITOR NOTE on the hero look, must follow: {instr}'
         ilus = ilustrar(h, dna, foto, estilo, od, None, dados.get('coprotagonistas') or [])
+    elif alvo.startswith('ed_'):
+        # 13/12 (Rodrigo, ML-D4DY6F): editar só um detalhe da imagem que já existe, sem gerar outra
+        arq = 'capa.jpg' if alvo == 'ed_capa' else f"il_{int(alvo.split('_')[1])}.jpg"
+        r2 = uso_resp(api('/admin/api/editar-imagem', {'img': base64.b64encode((od / arq).read_bytes()).decode(), 'instrucao': instr}))
+        if 'img' not in r2: raise RuntimeError('motor/editar: ' + str(r2.get('erro') or r2)[:200])
+        im = Image.open(io.BytesIO(base64.b64decode(r2['img']))).convert('RGB'); im.thumbnail((1600, 1600))
+        im.save(od / arq, 'JPEG', quality=87, optimize=True, progressive=True)
+        log(pid, 'detalhe editado', arq)
     else:
         baixar(pid, 'ficha.jpg', od / 'ficha.jpg')
         ficha = jpeg_b64(base64.b64encode((od / 'ficha.jpg').read_bytes()).decode())
@@ -546,7 +566,7 @@ def produzir(pid, refazer=False):
     try:
         dados = json.loads(p['dados_json']); dna = dados['dna']; estilo = dados.get('estilo') or 'pintura'
         if dados.get('competencia'): dna['competencia'] = dados['competencia']
-        if dados.get('dedicatoria'): dna['dedicatoria'] = dados['dedicatoria']
+        if dados.get('dedicatoria'): dna['dedicatoria'] = sem_assinatura_dupla(dados['dedicatoria'])
         if dados.get('pronuncia'): dna['pronuncia'] = dados['pronuncia']
         od = OUT / pid; od.mkdir(parents=True, exist_ok=True)
         foto, ficha = p.get('foto_b64'), None
