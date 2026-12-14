@@ -158,7 +158,7 @@ body{font-family:Alegreya;color:#1C1236;font-kerning:normal;text-rendering:geome
 /* capa */
 .capa{background:var(--night)}
 .capa .bg{position:absolute;inset:0;width:100%%;height:100%%;object-fit:cover;object-position:50%% 34%%}
-.capa .sh{position:absolute;inset:0;background:linear-gradient(180deg,#0B0820f0 0%%,#0B0820b8 19%%,#0B082000 40%%,#0B082000 74%%,#0B0820cc 100%%)}
+.capa .sh{position:absolute;inset:0;background:linear-gradient(180deg,#0B0820f0 0%%,#0B0820b0 15%%,#0B082000 30%%,#0B082000 74%%,#0B0820cc 100%%)}  /* 14/12 (Rodrigo, ML-D4DY6F): o véu do título ia até 40%% e escurecia o rosto na impressão; agora some em 30%% */
 .capa .top{position:absolute;left:14mm;right:14mm;top:14mm;text-align:center}
 .capa .logo{height:9.5mm;display:block;margin:0 auto 5mm}
 .capa h1{margin:0;font:800 27pt/1.06 Alegreya;color:#FFF8EA;letter-spacing:-.005em;text-wrap:balance;text-shadow:0 .6mm 2.4mm #0008}
