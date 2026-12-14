@@ -8,7 +8,7 @@ Uso: python3 entrega.py                # todos os pedidos pagos
 Precisa: ffmpeg com rubberband, playwright (chromium), as chaves em Adm\\ (Tokens_APIs_IA.txt e Token Admin Minha Lenda.txt).
 Variáveis opcionais: ML_ADM_DIR (pasta Adm), ML_SITE (padrão https://minhalenda.com.br).
 """
-import unicodedata
+import threading, unicodedata
 import base64, concurrent.futures as cf, hashlib, html, io, json, os, pathlib, re, subprocess, sys, tempfile, time, urllib.request, wave
 from PIL import Image
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -279,8 +279,44 @@ def marcador(h, dna, dados, foto, estilo, od):
 # ---------------- áudio ----------------
 KEY = None
 TTS_PID = None
+# 14/12 (CMO-ML-027, Rodrigo 10/12): os livros seguem no Gemini TTS pago, sem desperdício.
+# Modelo por variável para a troca só acontecer depois que o Rodrigo ouvir a comparação (o 2.5 Flash TTS custa metade).
+# O hash do 3.1 continua o mesmo de antes, para o cache por trecho que já está no R2 seguir valendo.
+TTS_MODELO = os.environ.get('ML_TTS_MODELO', 'gemini-3.1-flash-tts-preview')
+TTS_MODELOS_OK = ('gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts')
+if TTS_MODELO not in TTS_MODELOS_OK: raise SystemExit(f'modelo de voz fora da lista: {TTS_MODELO}')
+TTS_TENTATIVAS = 4          # por trecho: 2 com o estilo, 1 sem, e a última em duas metades (era 6 até 14/12)
+TTS_CHAMADAS = [0]          # chamadas pagas ao TTS neste pedido (com ou sem áudio de volta)
+TTS_TETO = [0]              # definido em narrar(): trechos + folga; acima disso o pedido para e só o que faltou é refeito depois
+TTS_LOCK = threading.Lock()
+TTS_EM_CURSO = {}           # mesmo trecho pedido duas vezes no mesmo processo espera o primeiro, não chama de novo
+LEXICO = json.loads((HERE / 'pronuncia.json').read_text(encoding='utf-8')) if (HERE / 'pronuncia.json').exists() else {}
+def pronuncia_lexico(t):
+    # CMO-ML-029: nome/termo estrangeiro vai para a voz como se lê; o texto do livro não muda. Base: CMO\fabrica\lexico.json (seção minhalenda)
+    for x in LEXICO.get('minhalenda', []):
+        try: t = re.sub(x['re'], x['gemini'], t)
+        except (re.error, KeyError): pass
+    return t
+def _tts_chamada():
+    with TTS_LOCK:
+        if TTS_TETO[0] and TTS_CHAMADAS[0] >= TTS_TETO[0]:
+            raise RuntimeError(f'teto de narração do pedido atingido ({TTS_CHAMADAS[0]} chamadas): os trechos prontos ficaram guardados; rode de novo para narrar só o que faltou')
+        TTS_CHAMADAS[0] += 1
 def tts(text, voice):
-    h = hashlib.sha1(f'gemini-3.1-flash-tts-preview|{voice}|{ESTILO_TTS}|{text}'.encode()).hexdigest()[:16]; c = CACHE / f'{h}.wav'
+    with TTS_LOCK:
+        ev = TTS_EM_CURSO.get((text, voice))
+        dono = ev is None
+        if dono: ev = TTS_EM_CURSO[(text, voice)] = threading.Event()
+    if not dono:
+        ev.wait()
+        return tts(text, voice)
+    try: return _tts(text, voice)
+    finally:
+        with TTS_LOCK: TTS_EM_CURSO.pop((text, voice), None)
+        ev.set()
+def _tts(text, voice):
+    chave = 'gemini-3.1-flash-tts-preview' if TTS_MODELO == 'gemini-3.1-flash-tts-preview' else TTS_MODELO
+    h = hashlib.sha1(f'{chave}|{voice}|{ESTILO_TTS}|{text}'.encode()).hexdigest()[:16]; c = CACHE / f'{h}.wav'
     # 25/11: o cache local some a cada run do Actions; cada ajuste re-narrava o livro inteiro (Ayla: 6x).
     # Agora cada trecho fica guardado no R2 do pedido (tts-<hash>.wav) e só o trecho que mudou vai à IA.
     if not c.exists() and TTS_PID:
@@ -290,10 +326,11 @@ def tts(text, voice):
     if not c.exists():
         body = {"contents": [{"parts": [{"text": f"{ESTILO_TTS} {text}"}]}], "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
         # 06/12 (ML-AN8FR8): o TTS às vezes devolve candidato sem áudio várias vezes seguidas e o pedido inteiro falhava.
-        # Agora: 6 tentativas, da 3ª em diante sem o prefixo de estilo, e na última o trecho vai em duas metades emendadas.
-        for k in range(6):
+        # 14/12: TTS_TENTATIVAS por trecho (da 3ª em diante sem o prefixo de estilo; na última, duas metades) e teto por pedido.
+        U = TTS_TENTATIVAS - 1
+        for k in range(TTS_TENTATIVAS):
             try:
-                if k == 5 and len(text) > 120:
+                if k == U and len(text) > 120:
                     fr = re.split(r'(?<=[.!?…])\s+', text.strip()); m = max(1, len(fr) // 2)
                     a, b = tts(' '.join(fr[:m]), voice), tts(' '.join(fr[m:]), voice)
                     with wave.open(str(a), 'rb') as wa, wave.open(str(b), 'rb') as wb:
@@ -302,21 +339,22 @@ def tts(text, voice):
                         w.setparams(prm); w.writeframes(da + bytes(2 * int(prm.framerate * 0.35)) + db)
                     log('tts em duas metades'); break
                 bd = body if k < 2 else {**body, "contents": [{"parts": [{"text": text}]}]}
+                _tts_chamada()
                 if KEY:
-                    r = json.load(urllib.request.urlopen(urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:generateContent', data=json.dumps(bd).encode(), headers={'content-type': 'application/json', 'x-goog-api-key': KEY}), timeout=240))
+                    r = json.load(urllib.request.urlopen(urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{TTS_MODELO}:generateContent', data=json.dumps(bd).encode(), headers={'content-type': 'application/json', 'x-goog-api-key': KEY}), timeout=240))
                 else:
-                    r = api('/admin/api/tts', {'model': 'gemini-3.1-flash-tts-preview', 'body': bd}, tries=1, timeout=240)
+                    r = api('/admin/api/tts', {'model': TTS_MODELO, 'body': bd}, tries=1, timeout=240)
+                um = r.get('usageMetadata') or {}; uso(TTS_MODELO, um.get('promptTokenCount'), um.get('candidatesTokenCount'))
                 cand = (r.get('candidates') or [{}])[0]
                 if not (cand.get('content') or {}).get('parts'):
                     raise RuntimeError(f"sem áudio: {cand.get('finishReason')} {str(r.get('promptFeedback') or '')[:60]}")
                 p = cand['content']['parts'][0]['inlineData']; pcm = base64.b64decode(p['data'])
-                um = r.get('usageMetadata') or {}; uso('gemini-3.1-flash-tts-preview', um.get('promptTokenCount'), um.get('candidatesTokenCount'))
                 if len(pcm) < 24000: raise RuntimeError('áudio vazio')
                 rate = int(p.get('mimeType', '').split('rate=')[1].split(';')[0]) if 'rate=' in p.get('mimeType', '') else 24000
                 with wave.open(str(c), 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(pcm)
                 break
             except Exception as e:
-                if k == 5: raise
+                if k == U or 'teto de narração' in str(e): raise
                 log('tts tenta de novo', str(e)[:120]); time.sleep(5 * (k + 1))
     if novo and TTS_PID:
         try: api(f'/admin/api/pedido/{TTS_PID}/arquivo/tts-{h}.wav', raw=c.read_bytes(), method='PUT', ctype='audio/wav', timeout=300)
@@ -344,9 +382,15 @@ def narrar(h, dna, od):
     pron = dna.get('pronuncia') or {}
     def fala(t):
         for a, b in pron.items(): t = re.sub(r'\b' + re.escape(a) + r'\b', b, t)
-        return t
-    with cf.ThreadPoolExecutor(4) as ex:
-        wavs = list(ex.map(lambda t: tts(fala(t), voice), [abre] + partes + [fecha] + ([teaser] if teaser else [])))
+        return pronuncia_lexico(t)
+    trechos = [abre] + partes + [fecha] + ([teaser] if teaser else [])
+    # teto por pedido (CMO-ML-027): todos os trechos + 30% de folga (mín. 6). Variável ML_TTS_TETO sobe o teto num caso específico.
+    TTS_CHAMADAS[0] = 0; TTS_TETO[0] = int(os.environ.get('ML_TTS_TETO') or (len(trechos) + max(6, len(trechos) * 3 // 10)))
+    try:
+        with cf.ThreadPoolExecutor(4) as ex:
+            wavs = list(ex.map(lambda t: tts(fala(t), voice), trechos))
+    finally:
+        log('narração:', TTS_CHAMADAS[0], 'chamadas pagas para', len(trechos), 'trechos | teto', TTS_TETO[0], '| modelo', TTS_MODELO)
     wt = wavs.pop() if teaser else None
     tmp = pathlib.Path(tempfile.mkdtemp(dir=od))
     std = ['-ar', '44100', '-ac', '2']
