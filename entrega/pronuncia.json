@@ -1,0 +1,18 @@
+{
+ "_doc": "Cópia da seção 'minhalenda' de CMO\\fabrica\\lexico.json (dono: CMO). Termo novo: pedir ao CMO e copiar aqui. Usado só na voz; o texto do livro não muda.",
+ "_copiado_em": "2026-12-14",
+ "minhalenda": [
+  {
+   "re": "\\bLuigi\\b",
+   "gemini": "Luídji",
+   "azure": "<sub alias='luídji'>Luigi</sub>",
+   "chirp": "Luídji"
+  },
+  {
+   "re": "\\bMatteo\\b",
+   "gemini": "Matêo",
+   "azure": "<sub alias='matêo'>Matteo</sub>",
+   "chirp": "Matêo"
+  }
+ ]
+}
