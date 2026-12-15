@@ -328,7 +328,7 @@ def _paginas(h, ilus, dna, od, cfg, so_ilustra=frozenset(), grafica=False):
     # atividades fixas: certificado + página dividida (quem apareceu em cima, desenho embaixo); extras só se faltar página
     elenco = list(dict.fromkeys(e.get('nome').strip() for e in (dna.get('elenco') or []) if (e.get('nome') or '').strip()))[:10]  # sem nome repetido (22/11)
     P.append(('atv', f'<div class="cert"><div class="in2"><div class="k">Minha Lenda</div><h2>Certificado de leitor de lendas</h2>'
-                     f'<div class="nm"{" style=\"font-size:.62em\"" if plural else ""}>{nome}</div><p>{"leram (ou ouviram)" if plural else "leu (ou ouviu)"} a aventura <b>{tit}</b> do começo ao fim.</p>'
+                     f'<div class="nm"{" style=\"font-size:17pt\"" if plural else ""}>{nome}</div><p>{"leram (ou ouviram)" if plural else "leu (ou ouviu)"} a aventura <b>{tit}</b> do começo ao fim.</p>'
                      '<div class="data">Data e assinatura</div></div></div>', '', None))
     if elenco:
         topo = ('<div class="k">Sua vez</div><h3>Quem apareceu nesta aventura? Marque!</h3><ul>' + ''.join(f'<li><b></b>{esc(x)}</li>' for x in elenco) + '</ul>')
