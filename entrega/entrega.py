@@ -282,7 +282,7 @@ TTS_PID = None
 # 14/12 (CMO-ML-027, Rodrigo 10/12): os livros seguem no Gemini TTS pago, sem desperdício.
 # Modelo por variável para a troca só acontecer depois que o Rodrigo ouvir a comparação (o 2.5 Flash TTS custa metade).
 # O hash do 3.1 continua o mesmo de antes, para o cache por trecho que já está no R2 seguir valendo.
-TTS_MODELO = os.environ.get('ML_TTS_MODELO', 'gemini-3.1-flash-tts-preview')
+TTS_MODELO = os.environ.get('ML_TTS_MODELO', 'gemini-2.5-flash-preview-tts')
 TTS_MODELOS_OK = ('gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts')
 if TTS_MODELO not in TTS_MODELOS_OK: raise SystemExit(f'modelo de voz fora da lista: {TTS_MODELO}')
 TTS_TENTATIVAS = 4          # por trecho: 2 com o estilo, 1 sem, e a última em duas metades (era 6 até 14/12)

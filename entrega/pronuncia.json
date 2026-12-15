@@ -13,6 +13,12 @@
    "gemini": "Matêo",
    "azure": "<sub alias='matêo'>Matteo</sub>",
    "chirp": "Matêo"
+  },
+  {
+   "re": "\\bSophie\\b",
+   "gemini": "Sofiê",
+   "azure": "<sub alias='sofiê'>Sophie</sub>",
+   "chirp": "Sofiê"
   }
  ]
 }
