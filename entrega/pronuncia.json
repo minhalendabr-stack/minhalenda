@@ -16,9 +16,9 @@
   },
   {
    "re": "\\bSophie\\b",
-   "gemini": "Sofiê",
-   "azure": "<sub alias='sofiê'>Sophie</sub>",
-   "chirp": "Sofiê"
+   "gemini": "Sôufi",
+   "azure": "<sub alias='sôufi'>Sophie</sub>",
+   "chirp": "Sôufi"
   }
  ]
 }
